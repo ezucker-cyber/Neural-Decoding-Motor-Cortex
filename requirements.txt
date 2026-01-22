@@ -1,0 +1,19 @@
+# Neural Decoding Project - Required Python Packages
+# Install with: pip install -r requirements.txt
+
+# Core numerical computing
+numpy>=1.21.0
+pandas>=1.3.0
+
+# Machine learning
+scikit-learn>=1.0.0
+
+# Deep learning
+torch>=1.10.0
+
+# Visualization
+matplotlib>=3.4.0
+seaborn>=0.11.0
+
+# Data handling
+pickle5>=0.0.11; python_version < '3.8'
