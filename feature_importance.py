@@ -123,7 +123,7 @@ def parse_feature_name(feature_name):
     Parameters
     ----------
     feature_name : str
-        Feature name (e.g., 'neuron_5_bin_-3')
+        Feature name (e.g., 'N42_t-1' or 'neuron_5_bin_-3')
         
     Returns
     -------
@@ -132,14 +132,24 @@ def parse_feature_name(feature_name):
     time_bin : int
         Time bin (negative = past)
     """
-    parts = feature_name.split('_')
-    if len(parts) >= 4:
-        try:
+    try:
+        parts = str(feature_name).split('_')
+        
+        # Handle format: N42_t-1
+        if len(parts) == 2 and parts[0].startswith('N') and parts[1].startswith('t'):
+            neuron_id = int(parts[0][1:])  # Remove 'N' prefix
+            time_bin = int(parts[1][1:])    # Remove 't' prefix
+            return neuron_id, time_bin
+        
+        # Handle format: neuron_42_bin_-1 (old format)
+        elif len(parts) >= 4 and parts[0] == 'neuron' and parts[2] == 'bin':
             neuron_id = int(parts[1])
             time_bin = int(parts[3])
             return neuron_id, time_bin
-        except:
-            return None, None
+            
+    except (ValueError, IndexError) as e:
+        pass
+    
     return None, None
 
 
@@ -188,7 +198,147 @@ def analyze_feature_importance(models_dict, feature_names, top_n=20):
     return importance_results
 
 
+def get_neuron_importance(importance_df):
+    """
+    Aggregate feature importance by neuron (averaging across all time bins).
+    
+    Parameters
+    ----------
+    importance_df : pd.DataFrame
+        DataFrame with 'feature' and 'importance' columns
+        
+    Returns
+    -------
+    neuron_importance_df : pd.DataFrame
+        DataFrame with neuron-level importance, sorted by importance
+    """
+    neuron_importance = {}
+    
+    for _, row in importance_df.iterrows():
+        neuron_id, time_bin = parse_feature_name(row['feature'])
+        if neuron_id is not None:
+            if neuron_id not in neuron_importance:
+                neuron_importance[neuron_id] = []
+            neuron_importance[neuron_id].append(row['importance'])
+    
+    # Calculate average importance per neuron
+    neuron_avg = {}
+    for neuron_id, importances in neuron_importance.items():
+        neuron_avg[f'N{neuron_id}'] = np.mean(importances)
+    
+    # Create DataFrame
+    neuron_df = pd.DataFrame({
+        'neuron': list(neuron_avg.keys()),
+        'importance': list(neuron_avg.values())
+    })
+    
+    # Sort by importance
+    neuron_df = neuron_df.sort_values('importance', ascending=False).reset_index(drop=True)
+    
+    return neuron_df
+
+
 def plot_feature_importance(importance_results, top_n=20):
+    """
+    Create bar plots showing top N features for each model.
+    
+    Parameters
+    ----------
+    importance_results : dict
+        Dictionary of {model_name: importance_df}
+    top_n : int
+        Number of top features to display
+    """
+    n_models = len(importance_results)
+    fig, axes = plt.subplots(1, n_models, figsize=(6*n_models, 8))
+    
+    if n_models == 1:
+        axes = [axes]
+    
+    # Metric labels for each model
+    metric_labels = {
+        'Ridge': 'Absolute Coefficient Value',
+        'SVM': 'Absolute Coefficient Value',
+        'Random Forest': 'Gini Importance'
+    }
+    
+    for idx, (model_name, importance_df) in enumerate(importance_results.items()):
+        ax = axes[idx]
+        
+        # Get top N features
+        top_features = importance_df.head(top_n)
+        
+        # Create horizontal bar plot
+        y_pos = np.arange(len(top_features))
+        ax.barh(y_pos, top_features['importance'], alpha=0.8, color='steelblue')
+        
+        # Customize
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels(top_features['feature'], fontsize=9)
+        ax.invert_yaxis()  # Top feature at top
+        
+        # Add metric type to xlabel
+        metric_label = metric_labels.get(model_name, 'Importance')
+        ax.set_xlabel(metric_label, fontsize=12, fontweight='bold')
+        ax.set_title(f'{model_name}\nTop {top_n} Features', 
+                    fontsize=14, fontweight='bold')
+        ax.grid(axis='x', alpha=0.3)
+    
+    plt.tight_layout()
+    plt.show()
+
+
+def plot_neuron_importance(importance_results, top_n=20):
+    """
+    Create bar plots showing top N neurons for each model (averaged across time bins).
+    
+    Parameters
+    ----------
+    importance_results : dict
+        Dictionary of {model_name: importance_df}
+    top_n : int
+        Number of top neurons to display
+    """
+    n_models = len(importance_results)
+    fig, axes = plt.subplots(1, n_models, figsize=(6*n_models, 8))
+    
+    if n_models == 1:
+        axes = [axes]
+    
+    # Metric labels for each model
+    metric_labels = {
+        'Ridge': 'Avg Absolute Coefficient',
+        'SVM': 'Avg Absolute Coefficient',
+        'Random Forest': 'Avg Gini Importance'
+    }
+    
+    for idx, (model_name, importance_df) in enumerate(importance_results.items()):
+        ax = axes[idx]
+        
+        # Aggregate by neuron
+        neuron_df = get_neuron_importance(importance_df)
+        
+        # Get top N neurons
+        top_neurons = neuron_df.head(top_n)
+        
+        # Create horizontal bar plot
+        y_pos = np.arange(len(top_neurons))
+        ax.barh(y_pos, top_neurons['importance'], alpha=0.8, color='coral')
+        
+        # Customize
+        ax.set_yticks(y_pos)
+        ax.set_yticklabels(top_neurons['neuron'], fontsize=9)
+        ax.invert_yaxis()  # Top neuron at top
+        
+        # Add metric type to xlabel
+        metric_label = metric_labels.get(model_name, 'Importance')
+        ax.set_xlabel(metric_label, fontsize=12, fontweight='bold')
+        ax.set_title(f'{model_name}\nTop {top_n} Neurons (Averaged Across Time)', 
+                    fontsize=14, fontweight='bold')
+        ax.grid(axis='x', alpha=0.3)
+    
+    plt.tight_layout()
+    plt.show()
     """
     Create bar plots showing top N features for each model.
     
@@ -379,6 +529,12 @@ def summarize_feature_importance(importance_results, top_n=20):
             print(f"    Most recent (closest to 0): {max(time_bins)}")
             print(f"    Furthest in past: {min(time_bins)}")
             print(f"    Average time bin: {np.mean(time_bins):.1f}")
+        
+        # Show top neurons (averaged across time)
+        neuron_df = get_neuron_importance(importance_df)
+        print(f"\n  Top 10 neurons (averaged across all time bins):")
+        for i, row in neuron_df.head(10).iterrows():
+            print(f"    {i+1}. {row['neuron']}: {row['importance']:.6f}")
 
 
 def run_feature_importance_analysis(models_dict, feature_names, top_n=20, history_bins=14):
@@ -408,6 +564,10 @@ def run_feature_importance_analysis(models_dict, feature_names, top_n=20, histor
     
     # Create visualizations
     print("\nGenerating visualizations...")
+    print("\n1. Feature-level importance (neuron + time bin)...")
     plot_feature_importance(importance_results, top_n)
+    
+    print("\n2. Neuron-level importance (averaged across time)...")
+    plot_neuron_importance(importance_results, top_n)
     
     return importance_results

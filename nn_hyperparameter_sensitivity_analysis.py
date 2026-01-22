@@ -267,7 +267,9 @@ def main():
     Main function to run hyperparameter sensitivity analysis.
     """
     # Path to data
-    DATA_PATH = os.path.join(BASE_DIR, "example_data_m1.pickle")
+    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+    data_path = os.path.join(BASE_DIR, "example_data_m1.pickle")
     
     # Load and prepare data
     print("Loading and preparing data...")
